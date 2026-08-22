@@ -63,6 +63,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-database-compat.js"></script>
 <script>
   (function () {
+   function main() {
     var cfg = window.__FIREBASE_CONFIG__;
     var configured = cfg && cfg.databaseURL && cfg.apiKey !== "YOUR_API_KEY" && window.firebase;
     var bundleEl = document.getElementById("smd-app-bundle");
@@ -224,6 +225,12 @@
         if (!booted) { booted = true; bootApp(); }
       });
     });
+   }
+   if (document.readyState === "loading") {
+     document.addEventListener("DOMContentLoaded", main);
+   } else {
+     main();
+   }
   })();
 </script>
 <!-- ================= END CLOUD REALTIME SYNC + LOGIN ================= -->
