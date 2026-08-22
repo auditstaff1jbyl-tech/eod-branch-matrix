@@ -91,9 +91,11 @@
     var LOCAL_KEYS = {
       eod: "eod_matrix_data_backup",
       staff: "branch_staff_data_backup",
-      incidents: "incident_reports_data_backup"
+      incidents: "incident_reports_data_backup",
+      smd: "smd_eod_tracker_records_v1",
+      smdDeleted: "smd_eod_tracker_deleted_v1"
     };
-    var REMOTE_KEYS = { eod: "eodData", staff: "staffData", incidents: "incidentReports" };
+    var REMOTE_KEYS = { eod: "eodData", staff: "staffData", incidents: "incidentReports", smd: "smdRecords", smdDeleted: "smdDeletedKeys" };
     var IDB_NAME = "eod_branch_matrix_db_v2";
 
     var overlay = document.createElement("div");
