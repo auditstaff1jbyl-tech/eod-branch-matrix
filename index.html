@@ -97,6 +97,72 @@
     };
     var REMOTE_KEYS = { eod: "eodData", staff: "staffData", incidents: "incidentReports", smd: "smdRecords", smdDeleted: "smdDeletedKeys" };
     var IDB_NAME = "eod_branch_matrix_db_v2";
+    var PHOTOS_PATH = "smd_photos";
+    var photoRef = db.ref(PHOTOS_PATH);
+    var uploadedPhotoHashes = {};
+
+    function isPhotoString(s) {
+      return typeof s === "string" && s.length > 200 && s.indexOf("data:image/") === 0;
+    }
+    function isPhotoRefString(s) {
+      return typeof s === "string" && s.indexOf("__PHOTOREF__") === 0;
+    }
+    function sha256Hex(str) {
+      var enc = new TextEncoder().encode(str);
+      return crypto.subtle.digest("SHA-256", enc).then(function (buf) {
+        var bytes = new Uint8Array(buf);
+        var hex = "";
+        for (var i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, "0");
+        return hex.slice(0, 24);
+      });
+    }
+    function collectByPredicate(obj, path, predicate, out) {
+      if (Array.isArray(obj)) {
+        obj.forEach(function (v, i) { collectByPredicate(v, path.concat(i), predicate, out); });
+      } else if (obj && typeof obj === "object") {
+        Object.keys(obj).forEach(function (k) { collectByPredicate(obj[k], path.concat(k), predicate, out); });
+      } else if (predicate(obj)) {
+        out.push({ path: path, value: obj });
+      }
+    }
+    function setAtPath(root, path, value) {
+      var node = root;
+      for (var i = 0; i < path.length - 1; i++) node = node[path[i]];
+      node[path[path.length - 1]] = value;
+    }
+
+    function extractAndUploadPhotos(payload) {
+      var clone = JSON.parse(JSON.stringify(payload));
+      var found = [];
+      collectByPredicate(clone, [], isPhotoString, found);
+      if (found.length === 0) return Promise.resolve(clone);
+      return Promise.all(found.map(function (item) {
+        return sha256Hex(item.value).then(function (hash) {
+          setAtPath(clone, item.path, "__PHOTOREF__" + hash);
+          if (uploadedPhotoHashes[hash]) return null;
+          uploadedPhotoHashes[hash] = true;
+          return photoRef.child(hash).set(item.value).catch(function (e) {
+            console.warn("[CloudSync] Photo upload failed:", e);
+            delete uploadedPhotoHashes[hash];
+          });
+        });
+      })).then(function () { return clone; });
+    }
+
+    function inflatePhotos(payload) {
+      var found = [];
+      collectByPredicate(payload, [], isPhotoRefString, found);
+      if (found.length === 0) return Promise.resolve(payload);
+      return Promise.all(found.map(function (item) {
+        var hash = item.value.slice("__PHOTOREF__".length);
+        return photoRef.child(hash).once("value").then(function (snap) {
+          var v = snap.val();
+          if (v) setAtPath(payload, item.path, v);
+        }).catch(function (e) {
+          console.warn("[CloudSync] Photo fetch failed for", hash, e);
+        });
+      })).then(function () { return payload; });
+    }
 
     var overlay = document.createElement("div");
     overlay.id = "cloud-login-overlay";
@@ -131,7 +197,7 @@
       });
     });
 
-    var pushing = false, pushTimer = null, lastSeenJSON = "";
+    var pushing = false, pushTimer = null, lastSeenJSON = "", lastRawJSON = "";
 
     var KEY_ESCAPES = [
       [".", "__DOT__"],
@@ -181,13 +247,16 @@
 
     function pushToCloud() {
       var payload = readLocalPayload();
-      var safePayload = sanitizeKeysDeep(payload);
-      var json = JSON.stringify(safePayload);
-      if (json === lastSeenJSON) return;
-      lastSeenJSON = json;
+      var rawJson = JSON.stringify(payload);
+      if (rawJson === lastRawJSON) return;
+      lastRawJSON = rawJson;
       pushing = true;
-      safePayload.__updatedAt = firebase.database.ServerValue.TIMESTAMP;
-      ref.update(safePayload).catch(function (e) {
+      extractAndUploadPhotos(payload).then(function (lightPayload) {
+        var safePayload = sanitizeKeysDeep(lightPayload);
+        lastSeenJSON = JSON.stringify(safePayload);
+        safePayload.__updatedAt = firebase.database.ServerValue.TIMESTAMP;
+        return ref.update(safePayload);
+      }).catch(function (e) {
         console.warn("[CloudSync] Push failed:", e);
       }).finally(function () { pushing = false; });
     }
@@ -254,15 +323,17 @@
         var gotRemoteData = false;
         if (remote && typeof remote === "object") {
           remote = unsanitizeKeysDeep(remote);
-          Object.keys(LOCAL_KEYS).forEach(function (k) {
-            if (remote[REMOTE_KEYS[k]] !== undefined) {
-              localStorage.setItem(LOCAL_KEYS[k], JSON.stringify(remote[REMOTE_KEYS[k]]));
-              gotRemoteData = true;
+          return inflatePhotos(remote).then(function (inflated) {
+            Object.keys(LOCAL_KEYS).forEach(function (k) {
+              if (inflated[REMOTE_KEYS[k]] !== undefined) {
+                localStorage.setItem(LOCAL_KEYS[k], JSON.stringify(inflated[REMOTE_KEYS[k]]));
+                gotRemoteData = true;
+              }
+            });
+            if (gotRemoteData) {
+              try { indexedDB.deleteDatabase(IDB_NAME); } catch (e) {}
             }
           });
-        }
-        if (gotRemoteData) {
-          try { indexedDB.deleteDatabase(IDB_NAME); } catch (e) {}
         }
       }).catch(function (e) {
         console.warn("[CloudSync] Initial cloud fetch failed, opening with whatever's local.", e);
