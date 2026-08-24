@@ -315,6 +315,17 @@
       });
     }
 
+    function deleteIndexedDBAsync(name) {
+      return new Promise(function (resolve) {
+        try {
+          var req = indexedDB.deleteDatabase(name);
+          req.onsuccess = function () { resolve(); };
+          req.onerror = function () { resolve(); };
+          req.onblocked = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    }
+
     var booted = false;
     auth.onAuthStateChanged(function (user) {
       if (!user) return; // overlay stays up until sign-in succeeds
@@ -331,7 +342,7 @@
               }
             });
             if (gotRemoteData) {
-              try { indexedDB.deleteDatabase(IDB_NAME); } catch (e) {}
+              return deleteIndexedDBAsync(IDB_NAME);
             }
           });
         }
