@@ -187,7 +187,7 @@
       lastSeenJSON = json;
       pushing = true;
       safePayload.__updatedAt = firebase.database.ServerValue.TIMESTAMP;
-      ref.set(safePayload).catch(function (e) {
+      ref.update(safePayload).catch(function (e) {
         console.warn("[CloudSync] Push failed:", e);
       }).finally(function () { pushing = false; });
     }
@@ -251,18 +251,22 @@
       if (!user) return; // overlay stays up until sign-in succeeds
       ref.once("value").then(function (snap) {
         var remote = snap.val();
+        var gotRemoteData = false;
         if (remote && typeof remote === "object") {
           remote = unsanitizeKeysDeep(remote);
           Object.keys(LOCAL_KEYS).forEach(function (k) {
             if (remote[REMOTE_KEYS[k]] !== undefined) {
               localStorage.setItem(LOCAL_KEYS[k], JSON.stringify(remote[REMOTE_KEYS[k]]));
+              gotRemoteData = true;
             }
           });
+        }
+        if (gotRemoteData) {
+          try { indexedDB.deleteDatabase(IDB_NAME); } catch (e) {}
         }
       }).catch(function (e) {
         console.warn("[CloudSync] Initial cloud fetch failed, opening with whatever's local.", e);
       }).finally(function () {
-        try { indexedDB.deleteDatabase(IDB_NAME); } catch (e) {}
         overlay.remove();
         installHooks();
         if (!booted) { booted = true; bootApp(); }
