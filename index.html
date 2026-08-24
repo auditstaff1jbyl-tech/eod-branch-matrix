@@ -133,6 +133,43 @@
 
     var pushing = false, pushTimer = null, lastSeenJSON = "";
 
+    var KEY_ESCAPES = [
+      [".", "__DOT__"],
+      ["#", "__HASH__"],
+      ["$", "__DOLLAR__"],
+      ["/", "__SLASH__"],
+      ["[", "__LBRACKET__"],
+      ["]", "__RBRACKET__"]
+    ];
+    function sanitizeKey(k) {
+      var out = k;
+      for (var i = 0; i < KEY_ESCAPES.length; i++) out = out.split(KEY_ESCAPES[i][0]).join(KEY_ESCAPES[i][1]);
+      return out;
+    }
+    function unsanitizeKey(k) {
+      var out = k;
+      for (var i = KEY_ESCAPES.length - 1; i >= 0; i--) out = out.split(KEY_ESCAPES[i][1]).join(KEY_ESCAPES[i][0]);
+      return out;
+    }
+    function sanitizeKeysDeep(obj) {
+      if (Array.isArray(obj)) return obj.map(sanitizeKeysDeep);
+      if (obj && typeof obj === "object") {
+        var out = {};
+        Object.keys(obj).forEach(function (k) { out[sanitizeKey(k)] = sanitizeKeysDeep(obj[k]); });
+        return out;
+      }
+      return obj;
+    }
+    function unsanitizeKeysDeep(obj) {
+      if (Array.isArray(obj)) return obj.map(unsanitizeKeysDeep);
+      if (obj && typeof obj === "object") {
+        var out = {};
+        Object.keys(obj).forEach(function (k) { out[unsanitizeKey(k)] = unsanitizeKeysDeep(obj[k]); });
+        return out;
+      }
+      return obj;
+    }
+
     function readLocalPayload() {
       var payload = {};
       Object.keys(LOCAL_KEYS).forEach(function (k) {
@@ -144,12 +181,13 @@
 
     function pushToCloud() {
       var payload = readLocalPayload();
-      var json = JSON.stringify(payload);
+      var safePayload = sanitizeKeysDeep(payload);
+      var json = JSON.stringify(safePayload);
       if (json === lastSeenJSON) return;
       lastSeenJSON = json;
       pushing = true;
-      payload.__updatedAt = firebase.database.ServerValue.TIMESTAMP;
-      ref.set(payload).catch(function (e) {
+      safePayload.__updatedAt = firebase.database.ServerValue.TIMESTAMP;
+      ref.set(safePayload).catch(function (e) {
         console.warn("[CloudSync] Push failed:", e);
       }).finally(function () { pushing = false; });
     }
@@ -200,8 +238,10 @@
         if (pushing) return;
         var val = snap.val();
         if (!val) return;
+        delete val.__updatedAt;
         var json = JSON.stringify(val);
         if (json === lastSeenJSON) return;
+        lastSeenJSON = json;
         showSyncBanner();
       });
     }
@@ -212,6 +252,7 @@
       ref.once("value").then(function (snap) {
         var remote = snap.val();
         if (remote && typeof remote === "object") {
+          remote = unsanitizeKeysDeep(remote);
           Object.keys(LOCAL_KEYS).forEach(function (k) {
             if (remote[REMOTE_KEYS[k]] !== undefined) {
               localStorage.setItem(LOCAL_KEYS[k], JSON.stringify(remote[REMOTE_KEYS[k]]));
