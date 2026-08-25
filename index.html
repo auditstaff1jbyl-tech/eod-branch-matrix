@@ -364,6 +364,85 @@
 </script>
 <!-- ================= END CLOUD REALTIME SYNC + LOGIN ================= -->
 
+<!-- ================= PASTE-TO-UPLOAD FOR PHOTO DROPZONES =================
+     Lets you Ctrl+V a copied image directly into any "Drag & drop ... image
+     here, or browse files" photo box, instead of only drag-and-drop or the
+     file picker. Hover your mouse over the box you want, then paste.
+-->
+<script>
+  (function () {
+    var lastMouseX = 0, lastMouseY = 0;
+    document.addEventListener("mousemove", function (e) {
+      lastMouseX = e.clientX; lastMouseY = e.clientY;
+    }, { passive: true });
+
+    function findDropzoneAt(x, y) {
+      var el = document.elementFromPoint(x, y);
+      var node = el;
+      for (var i = 0; i < 8 && node; i++) {
+        var text = node.textContent || "";
+        if (text.indexOf("Drag & drop") !== -1 && text.indexOf("browse files") !== -1 && text.length < 400) {
+          return node;
+        }
+        node = node.parentElement;
+      }
+      return null;
+    }
+    function findAnyVisibleDropzone() {
+      var all = document.querySelectorAll("div");
+      for (var i = 0; i < all.length; i++) {
+        var text = all[i].textContent || "";
+        if (text.indexOf("Drag & drop") !== -1 && text.indexOf("browse files") !== -1 && text.length < 400) {
+          var rect = all[i].getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return all[i];
+        }
+      }
+      return null;
+    }
+
+    document.addEventListener("paste", function (e) {
+      var items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      var imageItem = null;
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].type && items[i].type.indexOf("image/") === 0) { imageItem = items[i]; break; }
+      }
+      if (!imageItem) return;
+
+      var target = findDropzoneAt(lastMouseX, lastMouseY);
+      if (!target) {
+        var zones = [];
+        document.querySelectorAll("div").forEach(function (d) {
+          var text = d.textContent || "";
+          if (text.indexOf("Drag & drop") !== -1 && text.indexOf("browse files") !== -1 && text.length < 400) {
+            var r = d.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) zones.push(d);
+          }
+        });
+        if (zones.length === 1) target = zones[0];
+      }
+      if (!target) return; // ambiguous or no dropzone visible - let default paste behavior happen
+
+      e.preventDefault();
+      var blob = imageItem.getAsFile();
+      if (!blob) return;
+      var ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+      var file = new File([blob], "pasted-" + Date.now() + "." + ext, { type: blob.type });
+
+      try {
+        var dt = new DataTransfer();
+        dt.items.add(file);
+        target.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      } catch (err) {
+        console.warn("[PasteUpload] Could not simulate drop:", err);
+      }
+    });
+  })();
+</script>
+<!-- ================= END PASTE-TO-UPLOAD ================= -->
+
 <script type="application/octet-stream" id="smd-app-bundle" crossorigin>
 var yQ=Object.defineProperty;var wQ=(r,e,t)=>e in r?yQ(r,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):r[e]=t;var XA=(r,e,t)=>wQ(r,typeof e!="symbol"?e+"":e,t);(function(){const e=document.createElement("link").relList;if(e&&e.supports&&e.supports("modulepreload"))return;for(const i of document.querySelectorAll('link[rel="modulepreload"]'))A(i);new MutationObserver(i=>{for(const s of i)if(s.type==="childList")for(const c of s.addedNodes)c.tagName==="LINK"&&c.rel==="modulepreload"&&A(c)}).observe(document,{childList:!0,subtree:!0});function t(i){const s={};return i.integrity&&(s.integrity=i.integrity),i.referrerPolicy&&(s.referrerPolicy=i.referrerPolicy),i.crossOrigin==="use-credentials"?s.credentials="include":i.crossOrigin==="anonymous"?s.credentials="omit":s.credentials="same-origin",s}function A(i){if(i.ep)return;i.ep=!0;const s=t(i);fetch(i.href,s)}})();var n2=typeof globalThis<"u"?globalThis:typeof window<"u"?window:typeof global<"u"?global:typeof self<"u"?self:{};function DE(r){return r&&r.__esModule&&Object.prototype.hasOwnProperty.call(r,"default")?r.default:r}var vp={exports:{}},Qf={};/**
  * @license React
