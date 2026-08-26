@@ -245,21 +245,30 @@
       return payload;
     }
 
+    var retryTimer = null;
     function pushToCloud() {
       var payload = readLocalPayload();
       var rawJson = JSON.stringify(payload);
       if (rawJson === lastRawJSON) return;
-      lastRawJSON = rawJson;
       pushing = true;
       extractAndUploadPhotos(payload).then(function (lightPayload) {
         var safePayload = sanitizeKeysDeep(lightPayload);
         lastSeenJSON = JSON.stringify(safePayload);
         safePayload.__updatedAt = firebase.database.ServerValue.TIMESTAMP;
         return ref.update(safePayload);
+      }).then(function () {
+        lastRawJSON = rawJson;
+        clearTimeout(retryTimer);
       }).catch(function (e) {
-        console.warn("[CloudSync] Push failed:", e);
+        console.warn("[CloudSync] Push failed, will retry:", e);
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(pushToCloud, 8000);
       }).finally(function () { pushing = false; });
     }
+    window.addEventListener("online", function () {
+      console.log("[CloudSync] Back online, retrying push...");
+      pushToCloud();
+    });
 
     function showSyncBanner() {
       if (document.getElementById("cloud-sync-banner")) return;
